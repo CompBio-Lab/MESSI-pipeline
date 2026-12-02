@@ -21,6 +21,7 @@ include { SKLEARN_PREDICT }      from "${method_dir}/predict"
 // so make sure to leave it comment out
 // include { SKLEARN_SELECT_FEATURE }      from "${method_dir}}/select_feature" 
 include { MERGE_RESULT_TABLE }  from "${modulesDir}/merge_result_table"
+include { MERGE_SKLEARN_TRAINING_METADATA } from "${modulesDir}/sklearn/merge_training_metadata"
 
 // Workflow related params
 // This looks very hard coded, #TODO: improve it later?
@@ -80,7 +81,23 @@ workflow SKLEARN {
       */
 
       // TODO: implement inner fold cross-validation in each method's train
-      SKLEARN_TRAIN ( train_input, reduction, model_name )
+      training_options = [
+        run_inner_cv: params.runInnerCV,
+        tune_models: params.sklearn_tune_models,
+        parameter_profile: params.sklearn_parameter_profile,
+        n_iter: params.sklearn_search_n_iter,
+        inner_folds: params.sklearn_inner_folds,
+        model_seed: params.sklearn_model_seed,
+        search_seed: params.sklearn_search_seed,
+        inner_seed: params.sklearn_inner_seed
+      ]
+      // Stage helper sources as inputs so their changes invalidate the task cache.
+      training_helpers = [
+        file("${projectDir}/bin/python_utils/load_classifier_class.py"),
+        file("${projectDir}/bin/python_utils/sklearn_cv_training.py")
+      ]
+      SKLEARN_TRAIN ( train_input, reduction, model_name, training_options, training_helpers )
+      MERGE_SKLEARN_TRAINING_METADATA ( SKLEARN_TRAIN.out.training_metadata.collect() )
 
       // Do some transformation to make a multiMap that has two branches for predict
 
@@ -128,4 +145,6 @@ workflow SKLEARN {
       // sort of like a recursive manner?
     emit:
       csv_results = MERGE_RESULT_TABLE.out.csv_results
+      training_metadata = MERGE_SKLEARN_TRAINING_METADATA.out.metadata_json
+      training_timings = MERGE_SKLEARN_TRAINING_METADATA.out.timing_csv
 }
