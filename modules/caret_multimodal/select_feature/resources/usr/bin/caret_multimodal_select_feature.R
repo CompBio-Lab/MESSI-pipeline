@@ -48,8 +48,130 @@ load_utils(here(pipeline_dir, "bin/logging"))
 load_utils(here(pipeline_dir, "bin/misc_utils"))
 load_utils(here(pipeline_dir, "bin/plotting"))
 
+# Stacking helpers (ported from caret_multimodal_train.R) ====================
+
+# Save the objects needed to reproduce/debug a caret_stack failure.
+# Returns the normalized path of the debug file.
+.save_stack_debug <- function(base_models, target, tuneGrid, trControl,
+                              error_msg, label) {
+  debug_file <- paste0(label, "-caret_stack_debug.rds")
+  saveRDS(
+    list(
+      base_models = base_models,
+      target = target,
+      tuneGrid = tuneGrid,
+      trControl = trControl,
+      rng_state = .Random.seed,
+      error = error_msg
+    ),
+    file = debug_file
+  )
+  normalizePath(debug_file, mustWork = FALSE)
+}
+
+# glmnet refuses exactly zero-variance predictors (C++ error 7777), which is
+# what happens when the base models carry no signal: caret selects a
+# degenerate intercept-only lambda, the OOF predictions become constant, and
+# the stack glmnet crashes -> caret stops with "Stopping".
+#
+# caret_stack() recomputes its OOF features from the base models' stored
+# `pred` data frames, so we nudge constant class-probability columns there by
+# a tiny deterministic offset (+/- epsilon, no RNG involved). Only the
+# probability columns are touched -- never alpha/lambda, which caret uses as
+# join keys when extracting the best-tune predictions.
+#
+# Returns list(base_models, nudged_columns).
+.nudge_constant_oof <- function(base_models, epsilon = 1e-6) {
+  nudged_cols <- character(0)
+  for (i in seq_along(base_models)) {
+    m <- base_models[[i]]
+    p <- m$pred
+    prob_cols <- intersect(m$levels, names(p))
+    const_cols <- prob_cols[vapply(
+      prob_cols,
+      function(cl) length(unique(p[[cl]])) == 1,
+      logical(1)
+    )]
+    if (length(const_cols)) {
+      nudge <- rep(c(-1, 1), length.out = nrow(p)) * epsilon
+      for (cl in const_cols) {
+        p[[cl]] <- p[[cl]] + nudge
+      }
+      base_models[[i]]$pred <- p
+      nudged_cols <- c(nudged_cols, paste0(names(base_models)[i], ".", const_cols))
+    }
+  }
+  list(base_models = base_models, nudged_columns = nudged_cols)
+}
+
+# Fit the stacked model with a safety net for no-signal data:
+# 1st attempt: plain caret_stack (the normal path, unchanged).
+# On error:    save debug objects, nudge constant OOF columns, retry
+#              caret_stack itself, and tag the result with a
+#              `stack_fallback` attribute so downstream code can
+#              identify the retried model.
+# If the retry also fails, stop with a message pointing to the debug file.
+.stack_with_fallback <- function(base_models, tuneGrid, trControl, target, label) {
+  stack_model <- tryCatch(
+    {
+      caretMultimodal::caret_stack(
+        caret_list = base_models,
+        method = "glmnet",
+        tuneGrid = tuneGrid,
+        trControl = trControl
+      )
+    },
+    error = function(e) {
+      debug_file <- .save_stack_debug(
+        base_models = base_models,
+        target = target,
+        tuneGrid = tuneGrid,
+        trControl = trControl,
+        error_msg = conditionMessage(e),
+        label = label
+      )
+
+      nudged <- .nudge_constant_oof(base_models)
+
+      retried <- tryCatch(
+        {
+          caretMultimodal::caret_stack(
+            caret_list = nudged$base_models,
+            method = "glmnet",
+            tuneGrid = tuneGrid,
+            trControl = trControl
+          )
+        },
+        error = function(e2) {
+          stop(
+            "Stacking failed again after nudging constant OOF predictions: ",
+            conditionMessage(e2),
+            "\nDebug objects saved to: ", debug_file,
+            call. = FALSE
+          )
+        }
+      )
+
+      attr(retried, "stack_fallback") <- list(
+        reason = conditionMessage(e),
+        nudged_columns = nudged$nudged_columns,
+        debug_file = debug_file
+      )
+
+      warning(
+        "\nStacking failed: ", conditionMessage(e),
+        "\nRetried caret_stack on nudged (near-constant) OOF predictions.",
+        "\nDebug objects saved to: ", debug_file
+      )
+
+      retried
+    }
+  )
+  stack_model
+}
+
 # Helper functions to run cv, fit final model, and extract features
-run_caret_multimodal_cv <- function(X, Y, nfolds=5) {
+run_caret_multimodal_cv <- function(X, Y, nfolds=5, label="data") {
   # NOTE: this is not the same as the normal train process, as it has different parameters here
   # Caret relies on tuneGrid and trainControl for hyperparameter tuning
   message("Running without inner cross-validation, using default hyperparameters")
@@ -77,13 +199,14 @@ run_caret_multimodal_cv <- function(X, Y, nfolds=5) {
     tuneGrid = tuneGrid,
     trControl = trControl
   )
-  # Then fit the ensemble model
+  # Then fit the ensemble model (with a retry safety net for no-signal data)
   message("Fitting stacked model...")
-  stack_model <- caretMultimodal::caret_stack(
-    caret_list = base_models,
-    method = "glmnet",
+  stack_model <- .stack_with_fallback(
+    base_models = base_models,
     tuneGrid = tuneGrid,
-    trControl = trControl
+    trControl = trControl,
+    target = Y,
+    label = label
   )
   # Return the stacked model
   return(stack_model)
@@ -119,7 +242,7 @@ main <- function(mae_path, dataset_name, nfolds, criteria_order="coef") {
   logging_head_names(X=X, n = 10)
   # TODO: Run a cv on X and Y to get hyperparameters
   # Then fit the model
-  cv_model <- run_caret_multimodal_cv(X, Y, nfolds = nfolds)
+  cv_model <- run_caret_multimodal_cv(X, Y, nfolds = nfolds, label = dataset_name)
   # Get tuned summary
   tuning_summary <- as.data.frame(summary(cv_model))
   # TODO: Extract the features out from your final model and wrangle to df for downstream usage
