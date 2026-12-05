@@ -62,9 +62,9 @@ export NXF_OFFLINE='true'
 # The NXF script to run, located on the repo root directory
 NXF_SRC_MAIN=$PIPELINE_DIR/main.nf
 # Profile order matters, since the later one overrides the prior ones
-#PROFILE=sockeye,simulated_data
+PROFILE=sockeye,simulated_data
 #PROFILE=sockeye,real_data
-PROFILE=sockeye,run_survival
+#PROFILE=sockeye,run_survival
 # Or use this one for development usage
 #PROFILE=sockeye,test,debug
 #PARAMS_FILE=remote_params.yaml
@@ -75,13 +75,17 @@ PROFILE_SUFFIX=${PROFILE#sockeye,}
 PROFILE_SUFFIX="${PROFILE_SUFFIX//,/–}"
 #OUTDIR=${timestamp}-job${SLURM_JOB_ID}-MESSI_results-${PROFILE_SUFFIX}
 # Samplesheet should maybe have it in profile only and not with CLI as it overrides it
+#SAMPLESHEET="data/samplehsheet_sim_s0.csv"
+#SAMPLESHEET="data/samplesheet_sim_s0_only.csv"
+SAMPLESHEET="data/samplesheet_sim_s1_only.csv"
+#SAMPLESHEET="data/samplesheet_sim_s2_only.csv"
 #SAMPLESHEET="data/samplesheet_simulated_full.csv"
 #SAMPLESHEET=data/samplesheet_bulk.csv
 #SAMPLESHEET="data/samplesheet_multimodal.csv"
 #SAMPLESHEET="data/samplesheet_covid_only.csv"
 #SAMPLESHEET="data/samplesheet_htx_only.csv"
-#SAMPLESHEET="data/samplesheet_all.csv"
-SAMPLESHEET="data/samplesheet_momix_full.csv"
+##SAMPLESHEET="data/samplesheet_all.csv"
+#SAMPLESHEET="data/samplesheet_momix_full.csv"
 #SAMPLESHEET=data/samplesheet_momix_3.csv
 #SAMPLESHEET=data/samplesheet_simulated_data.csv
 #SAMPLESHEET=data/samplesheet_simulated_part1.csv
@@ -101,7 +105,8 @@ OUTDIR="${timestamp}-job${SLURM_JOB_ID}-MESSI_results-${PROFILE_SUFFIX}-${SAMPLE
 T=true
 F=false
 
-OUTCOME="survival"
+#OUTCOME="survival"
+OUTCOME="classification"
 
 # The ansi-log option is used for redirecting output
 nextflow run ${NXF_SRC_MAIN} \
