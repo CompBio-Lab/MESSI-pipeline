@@ -77,14 +77,15 @@ main <- function(mae_path, label, fold_path, inner_cv, prefix, method, design, n
   train_xy <- load_MAE(train_path, prefix="train") |> extract_Xy()
   test_xy  <- load_MAE(test_path, prefix="test") |> extract_Xy()
 
-
-  # Get common sample names
   sample_names <- check_common_samples(train_xy)
+  invisible(check_common_samples(test_xy))
 
   train_data <- parse_rgcca_input(train_xy)
   test_data  <- parse_rgcca_input(test_xy)
   train_data$response <- as.factor(train_data$response)
   test_data$response <- as.factor(test_data$response)
+  # Get common sample names
+  #sample_names <- check_common_samples(train_data)
   cat("\nTotal of", length(sample_names), "samples:\n", sample_names)
   
   # Set scheme to horst for same comparison with diablo
