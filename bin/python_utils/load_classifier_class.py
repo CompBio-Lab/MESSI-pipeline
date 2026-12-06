@@ -14,16 +14,18 @@ def load_classifier_class(model_name, random_state=42, probability=True):
     # https://stackoverflow.com/questions/33843981/under-what-parameters-are-svc-and-linearsvc-in-scikit-learn-equivalent
 
     # Common params
+    # Logistic Regression
     C                   = stats.loguniform(1e-4, 1e4)
-    min_sample_leaf     = stats.randint(1,6)
-    base_n_estimators   = 10
-    n_estimators        = stats.randint(50, 501)
-    learning_rate       = stats.uniform(0.01, 1.1)
-    max_features        = ["sqrt", "log2", 100, 500, 1000, None]
-    max_depth           = 10
 
+    # Ranadom Forest and XGBoost
+    base_n_estimators        = 500 # Number of trees of RF and XGBoost
+    min_samples_leaf_dist    = stats.randint(1,6)
+    learning_rate_dist       = stats.uniform(0.01, 0.3)
+    max_features_choices     = ["sqrt", "log2", 0.5]
+    xgboost_depth_dist       = stats.randint(2, 7)
+    n_jobs                   = 4
 
-
+    # ---------------------------------------------------------------
     # Dict to store relevant information of sklearn classifiers
 
     # For logistic regression, it has built-in predict proba and coef
@@ -42,14 +44,15 @@ def load_classifier_class(model_name, random_state=42, probability=True):
     random_forest_dict = {
             "class_path": "sklearn.ensemble.RandomForestClassifier",
             "default_params": {
-                "n_estimators": base_n_estimators, "max_features": "sqrt", 
-                "max_depth": max_depth, 
-                "random_state": random_state, "n_jobs": -1
+                "n_estimators": base_n_estimators,
+                "max_features": "sqrt",
+                "max_depth": None, # Full depth tree, sklearn default
+                "random_state": random_state,
+                "n_jobs": n_jobs # Limit this, otherwise use all mem in big servers
             },
             "params_dist": {
-                "max_features": max_features,
-                "max_leaf_nodes": [10, 100, 1000, None],
-                "min_samples_leaf": min_sample_leaf
+                "max_features": max_features_choices, # Search through list of max num of features
+                "min_samples_leaf": min_samples_leaf_dist
             }
     }
 
@@ -72,10 +75,13 @@ def load_classifier_class(model_name, random_state=42, probability=True):
             "default_params": {
                 "random_state": random_state ,
                 "n_estimators": base_n_estimators,
+		"learning_rate": 0.1, # pkg default is 0.3
+                "max_depth": 3,
+                "n_jobs": n_jobs,
                 "objective": "binary:logistic"},
-            "params_dist": { 
-                "learning_rate": learning_rate,
-                "max_depth": stats.randint(2, 9)
+            "params_dist": {
+                "learning_rate": learning_rate_dist, # This tunes through grids of lr defined above
+                "max_depth": xgboost_depth_dist
             }
     }
 
@@ -97,7 +103,7 @@ def load_classifier_class(model_name, random_state=42, probability=True):
         valid_models = list(model_info.keys())
         print(f"Valid models are: {valid_models}")
         raise ValueError(f"Model '{model_name}' not valid, check spelling")
-    
+
     # Retrieve model info
     model = model_info[model_name]
     class_path = model["class_path"]
