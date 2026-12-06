@@ -1,44 +1,86 @@
+// Nextflow process
+// Author: Tony Liang
+
+
+// Handles the   listed the Reference section of top-level README
+/*
+  You could have scripts that proces takes under this structure:
+    - method/resources/usr/bin/script1.py
+    - method/resources/usr/bin/script2.R
+    - And so on
+  This process is supposed be triggered from the subworkflow level of the method
+  see templates/method_subworkflow.nf
+
+  Author: Tony Liang
+*/
+
 include { getPublishPath } from "${modulesDir}/functions"
 
 process SKLEARN_TRAIN {
-    tag "${dataset_name}-${fold_path.name}-${model_name}-${reduction}"
-    label 'sklearn'
-    label 'process_medium'
-    publishDir path: "${params.outdir}/${getPublishPath(task.process)}/${dataset_name}/${fold_path.name}", mode: 'copy', overwrite: true
+	// Vars stuff
+	// Identifier for each dataset and fold combination
+	tag "${dataset_name}-${fold_path.name}-${model_name}-${reduction}"
+	// TODO: rename to the actual image name used
+	label 'sklearn'
+	// Parse the output directory to migrate results to
+	publishDir (
+		path: "${params.outdir}/${getPublishPath(task.process)}/${dataset_name}/${fold_path.name}",
+		mode: 'copy', 
+		overwrite: true
+	)
+	// TODO: add your custom labels to tell if process
+	// consumes large RAM/ROM and gpu access or not
+	label 'process_medium'
 
-    input:
-    tuple val(dataset_name), path(data_path), path(fold_path)
-    each(reduction)
-    each(model_name)
-    val(training_options)
-    path(training_helpers)
 
-    output:
-    tuple val(dataset_name), val(fold_path.name), val("${model_name}-${reduction}"), path('*.pkl'), emit: model
-    tuple val(dataset_name), val(fold_path.name), val("${model_name}-${reduction}"), path('*_test_data.h5mu'), emit: test_data
-    tuple val(dataset_name), val(fold_path.name), val("${model_name}-${reduction}"), path('*.log'), emit: log
-    path('*_training_metadata.json'), emit: training_metadata
-    path('*_search_results.json'), optional: true, emit: search_results
-    path('*_inner_splits.csv'), optional: true, emit: inner_splits
+	// TODO: Change arg name to mae_path or mu_path
+	input:
+		tuple val(dataset_name), path(data_path), path(fold_path)
+		each(reduction)
+		each(model_name)
 
-    script:
-    if (!(training_options.tune_models instanceof Collection))
-        error 'sklearn_tune_models must be a list (use a config or params JSON)'
-    def tuning = training_options.run_inner_cv && training_options.tune_models.contains(model_name)
-    def tuningFlag = tuning ? '--run_inner_cv' : ''
-    def data_label = "${dataset_name}-${fold_path.name}"
-    """
-    export PYTHONPATH="\$PWD:\${PYTHONPATH:-}"
-    export OMP_NUM_THREADS=${task.cpus}
-    export OPENBLAS_NUM_THREADS=${task.cpus}
-    export MKL_NUM_THREADS=${task.cpus}
-    sklearn_train.py \\
-      --fold_path="${fold_path}" --label="${data_label}" --dataset_name="${dataset_name}" \\
-      --model_name="${model_name}" --reduction="${reduction}" \\
-      --parameter_profile="${training_options.parameter_profile}" ${tuningFlag} \\
-      --n_iter=${training_options.n_iter} --inner_folds=${training_options.inner_folds} \\
-      --model_seed=${training_options.model_seed} --search_seed=${training_options.search_seed} \\
-      --inner_seed=${training_options.inner_seed} --cpus=${task.cpus} \\
-      > "${data_label}-${model_name}-${reduction}-train.log" 2>&1
-    """
+	/* 
+		TODO: this part needs to be defined by user,
+		mostly required is the template
+		======
+		You could add the extension of your model or rename those, but it needs to match
+		from the one you generate from your script
+
+		Example:
+		sample_script.R outputs model.rds, then define path('model.rds') in nextflow
+		sample_script.py outputs my_model.pkl, then define path('my_model.pkl') in nextflow
+	*/
+	output:
+		tuple val(dataset_name), val(fold_path.name), val("${model_name}-${reduction}"), path('*model*'),			 	emit: model
+		tuple val(dataset_name), val(fold_path.name), val("${model_name}-${reduction}"), path('*test_data*'),	 	emit: test_data
+		tuple val(dataset_name), val(fold_path.name), val("${model_name}-${reduction}"), path('*log*'), 				emit: log
+	script:
+  /* 
+			The script here should be found under method/resources/usr/bin/ , 
+			and executable  by chmod +x method/resources/usr/bin/run_method.ext
+			More infor see cli_scripts
+			TODO: rename the extension to the script you write
+		*/
+		def data_label = "${dataset_name}-${fold_path.name}"
+		// TODO: rename the extension to the script you write
+		// TODO: rename arg name mae_or_mu_path to mae_path or mu_path accordingly
+		"""
+		sklearn_train.py \
+				--fold_path=${fold_path} \
+				--label=${data_label} \
+				--model_name=${model_name}  \
+				--reduction=${reduction}  > \
+				${data_label}-${model_name}-${reduction}-${getPublishPath(task.process).tokenize('/')[-1].toLowerCase()}.log
+		echo ${data_label} > ${data_label}
+		"""
+
+  // This option is ran when -stub provided upon nextflow run
+	stub:
+	"""
+	echo ${dataset_name}
+	echo ${data_path}
+	echo 'some text' > text.log
+	touch prediction.csv
+	touch model
+	"""
 }

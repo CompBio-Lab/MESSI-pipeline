@@ -7,7 +7,7 @@ import importlib
 print("This date should be shown as : 2026")
 
 
-def load_classifier_class(model_name, random_state=42, probability=True, parameter_profile="legacy"):
+def load_classifier_class(model_name, random_state=42, probability=True):
     # Define models with their respective classes, default parameters, and distributions
     # Adopted from https://scikit-learn.org/stable/auto_examples/classification/plot_classifier_comparison.html
     # NOTE: keep to use SVC rather than LinearSVC class since the latter do not have predict_prob
@@ -103,23 +103,6 @@ def load_classifier_class(model_name, random_state=42, probability=True, paramet
     class_path = model["class_path"]
     default_params = model["default_params"]
     params_dist = model["params_dist"]
-
-    # Opt-in revision settings. Existing callers (including full-data feature
-    # selection) retain historical behavior unless they explicitly select this profile.
-    if parameter_profile not in {"legacy", "revision_tree_v1"}:
-        raise ValueError(f"Unknown sklearn parameter profile: {parameter_profile}")
-    if parameter_profile == "revision_tree_v1":
-        default_params = dict(default_params)
-        if model_name in {"Random_Forest", "XGBoost"}:
-            params_dist = {
-                "n_estimators": [100, 300, 500],
-                "max_depth": [2, 4, 6, 10, 20],
-            }
-        if model_name == "Random_Forest":
-            default_params.update(n_estimators=500, max_depth=None, min_samples_leaf=1)
-        elif model_name == "XGBoost":
-            default_params.update(n_estimators=100, max_depth=3, learning_rate=0.1,
-                                  min_child_weight=1, subsample=1.0, colsample_bytree=1.0)
 
     # Import and return the classifier class
     module_path, class_name = class_path.rsplit(".", 1)
