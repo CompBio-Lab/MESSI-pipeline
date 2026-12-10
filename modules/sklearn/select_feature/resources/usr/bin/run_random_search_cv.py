@@ -4,7 +4,7 @@ from sklearn.pipeline import make_pipeline
 
 
 # Run a randomized search cv to find optimal params
-def run_random_search_cv(clf_instance, X, Y, param_distributions, n_iter=10, random_state=42, n_jobs=-1):
+def run_random_search_cv(clf_instance, X, Y, param_distributions, n_iter=10, random_state=42, n_jobs=2):
     # Apply random search cross validation to find optimal hyperparameters
     # Make sure to use a pipeline to standardize the data before fitting the model
     pipeline = make_pipeline(StandardScaler(), clf_instance)

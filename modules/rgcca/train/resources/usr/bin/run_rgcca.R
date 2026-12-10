@@ -64,19 +64,28 @@ main <- function(mae_path, label, fold_path, inner_cv, prefix, method, design, n
   test_path <- d[str_detect(d, pattern = "_te")]
   # Then should read in the MAE and convert it to list of X and Y
   # A little bit more special when reading in data, we get the X and Y altogether
-  train_data <- load_MAE(train_path, prefix="train") |> 
-                extract_Xy() |> 
-                parse_rgcca_input()
-  test_data <- load_MAE(test_path, prefix="test") |> 
-                extract_Xy() |> 
-                parse_rgcca_input()
+  #train_data <- load_MAE(train_path, prefix="train") |> 
+  #              extract_Xy() |> 
+  #              parse_rgcca_input()
+  #test_data <- load_MAE(test_path, prefix="test") |> 
+  #              extract_Xy() |> 
+  #              parse_rgcca_input()
 
   # TODO: THIS IS VERY UGGLY FIX, that need to force coerce the data into factor
+  #train_data$response <- as.factor(train_data$response)
+  #test_data$response <- as.factor(test_data$response)
+  train_xy <- load_MAE(train_path, prefix="train") |> extract_Xy()
+  test_xy  <- load_MAE(test_path, prefix="test") |> extract_Xy()
+
+  sample_names <- check_common_samples(train_xy)
+  invisible(check_common_samples(test_xy))
+
+  train_data <- parse_rgcca_input(train_xy)
+  test_data  <- parse_rgcca_input(test_xy)
   train_data$response <- as.factor(train_data$response)
   test_data$response <- as.factor(test_data$response)
-
   # Get common sample names
-  sample_names <- check_common_samples(train_data)
+  #sample_names <- check_common_samples(train_data)
   cat("\nTotal of", length(sample_names), "samples:\n", sample_names)
   
   # Set scheme to horst for same comparison with diablo
